@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Pool</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#17181a;color:#e8e8e8;font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;overflow:hidden;user-select:none}
@@ -42,9 +41,12 @@ input[type=text]:focus,select:focus{border-color:#8a8d91}
 .menubtn{display:block;width:100%;text-align:left;padding:13px 16px;margin-bottom:8px;font-size:17px;font-weight:600}
 .menubtn span{display:block;font-size:12px;font-weight:400;opacity:.6;margin-top:2px}
 .sep{border-top:1px solid #33363a;margin:18px 0 8px}
-.err{color:#e0807a;font-size:13px;min-height:18px;margin-top:8px}
+.err{color:#e0807a;font-size:13px;min-height:18px;margin-top:8px;line-height:1.4}
+details{margin-top:10px;font-size:13px;opacity:.8}
+summary{cursor:pointer;opacity:.7}
+details .row label{width:60px}
 #lobbyCode{font:600 56px ui-monospace,Menlo,Consolas,monospace;letter-spacing:10px;text-align:center;margin:10px 0 4px}
-#lobbyMsg{text-align:center;opacity:.7;font-size:14px;margin-bottom:6px}
+#lobbyMsg{text-align:center;opacity:.7;font-size:14px;margin-bottom:6px;min-height:20px}
 #bigwin{font-size:26px;font-weight:600;margin:0 0 4px}
 .screen{display:none}.screen.on{display:block}
 </style></head><body>
@@ -90,6 +92,9 @@ input[type=text]:focus,select:focus{border-color:#8a8d91}
   <button class="menubtn" id="bCreate">Create private lobby<span>Get a 4-letter code to share</span></button>
   <div class="row"><label>Join code</label><input type="text" id="jc" maxlength="4" placeholder="ABCD" style="text-transform:uppercase;letter-spacing:4px"><button id="bJoin">Join</button></div>
   <div class="err" id="mErr"></div>
+  <details><summary>Advanced</summary>
+   <div class="row"><label>Server</label><input type="text" id="srv" placeholder="blank = free PeerJS cloud (host/path)"></div>
+  </details>
   <div class="btns" style="margin-top:8px"><button class="back">Back</button></div>
  </div>
  <div class="screen" id="scr-lobby">
@@ -139,10 +144,8 @@ function lgr(g,x0,y0,x1,y1,st){const k=g.createLinearGradient(x0,y0,x1,y1);for(c
 function shade(h,f){const v=[1,3,5].map(i=>Math.max(0,Math.min(255,Math.round(parseInt(h.slice(i,i+2),16)*f))));return 'rgb('+v.join(',')+')'}
 function drawPocket(g,p,IX,IY,IW,IH){
  const r=p.r+2,away=Math.atan2(p.y-CY,p.x-CX);
- // ambient shadow around the opening
  const ao=g.createRadialGradient(p.x,p.y,r,p.x,p.y,r+22);ao.addColorStop(0,'rgba(0,0,0,.5)');ao.addColorStop(1,'rgba(0,0,0,0)');
  g.fillStyle=ao;g.beginPath();g.arc(p.x,p.y,r+22,0,7);g.fill();
- // chrome pocket plate, only on the wooden rail
  g.save();g.beginPath();g.rect(0,0,W,H);rrp(g,IX,IY,IW,IH,10);g.clip('evenodd');
  const pr=r+17;
  g.fillStyle='rgba(0,0,0,.35)';g.beginPath();g.arc(p.x+3,p.y+4,pr+1,0,7);g.fill();
@@ -157,19 +160,16 @@ function drawPocket(g,p,IX,IY,IW,IH){
   g.fillStyle=rg;g.beginPath();g.arc(rx,ry,2.7,0,7);g.fill();g.lineWidth=.8;g.strokeStyle='rgba(0,0,0,.7)';g.stroke();
  }
  g.restore();
- // leather liner on cushion/rail side (not over the cloth)
  g.save();g.beginPath();g.rect(0,0,W,H);g.rect(L,T,RT-L,B-T);g.clip('evenodd');
  g.fillStyle=lgr(g,p.x-r-6,p.y-r-6,p.x+r+6,p.y+r+6,[[0,'#5f4632'],[.5,'#281a10'],[1,'#0c0704']]);
  g.beginPath();g.arc(p.x,p.y,r+6,0,7);g.fill();
  g.lineWidth=1.6;g.strokeStyle='rgba(255,230,190,.4)';g.beginPath();g.arc(p.x,p.y,r+5,Math.PI*.05,Math.PI*.7);g.stroke();
  g.restore();
- // the hole
  const hr=r-3;
  const hg=g.createRadialGradient(p.x+2,p.y+3,2,p.x+2,p.y+3,hr);hg.addColorStop(0,'#000');hg.addColorStop(.7,'#070605');hg.addColorStop(1,'#1a1510');
  g.fillStyle=hg;g.beginPath();g.arc(p.x,p.y,hr,0,7);g.fill();
  g.lineWidth=8;g.strokeStyle=lgr(g,p.x-hr,p.y-hr,p.x+hr,p.y+hr,[[0,'rgba(0,0,0,.9)'],[.45,'rgba(0,0,0,0)'],[.7,'rgba(0,0,0,0)'],[1,'rgba(120,98,76,.38)']]);
  g.beginPath();g.arc(p.x,p.y,hr-4,0,7);g.stroke();
- // cloth lip where the cloth meets the opening
  g.save();g.beginPath();g.rect(L,T,RT-L,B-T);g.clip();
  g.lineWidth=2.4;g.strokeStyle='rgba(0,0,0,.6)';g.beginPath();g.arc(p.x,p.y,hr+1,0,7);g.stroke();
  g.lineWidth=1;g.strokeStyle='rgba(255,255,255,.14)';g.beginPath();g.arc(p.x,p.y,hr+3,0,7);g.stroke();
@@ -451,86 +451,149 @@ function cpuTick(){
  }
 }
 
-/* ---------- online ---------- */
-const PFX='poolhtml5-',PUB='poolhtml5-pub-',PUBN=10;
-let net={gen:0,peer:null,conn:null,role:null,me:0,timer:null,cand:null};
-const netOK=()=>typeof Peer!=='undefined';
+/* ---------- online (PeerJS, browser to browser) ---------- */
+const PFX='poolhtml5-',PUB='poolhtml5-pub-',PUBN=8;
+const PEER_URLS=['https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js','https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js'];
+let peerLoading=null;
+function ensurePeer(){
+ if(typeof Peer!=='undefined')return Promise.resolve(true);
+ if(peerLoading)return peerLoading;
+ peerLoading=(async()=>{
+  for(const u of PEER_URLS){
+   try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=rej;document.head.appendChild(s);setTimeout(()=>rej(new Error('timeout')),8000)});
+    if(typeof Peer!=='undefined')return true}catch(e){}
+  }
+  peerLoading=null;return false;
+ })();
+ return peerLoading;
+}
+const freshNet=g=>({gen:g,peer:null,conn:null,role:null,me:0,timer:null,cand:null,scan:null});
+let net=freshNet(0);
 const myName=()=>($('mn').value.trim()||'Player').slice(0,14);
-function netReset(){
- const o=net;net={gen:o.gen+1,peer:null,conn:null,role:null,me:0,timer:null,cand:null};
- clearTimeout(o.timer);if(o.cand)clearTimeout(o.cand.to);
- try{o.conn&&o.conn.close()}catch(e){}try{o.cand&&o.cand.conn.close()}catch(e){}try{o.peer&&o.peer.destroy()}catch(e){}
+function peerOpts(){
+ const o={debug:0,config:{iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'},
+  {urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}]}};
+ const cs=($('srv').value||'').trim().replace(/^[a-z]+:\/\//,'');
+ if(cs){const parts=cs.split('/'),hp=parts[0].split(':');o.host=hp[0];o.port=hp[1]?+hp[1]:443;o.secure=true;o.path='/'+parts.slice(1).filter(Boolean).join('/')}
+ return o;
+}
+const mkPeer=id=>new Peer(id,peerOpts());
+function netReset(delay){
+ const o=net;net=freshNet(o.gen+1);
+ clearTimeout(o.timer);if(o.cand)clearTimeout(o.cand.to);if(o.scan)clearTimeout(o.scan.to);
+ const cl=()=>{try{o.conn&&o.conn.close()}catch(e){}try{o.cand&&o.cand.conn.close()}catch(e){}
+  if(o.scan)for(const c of o.scan.conns){try{c.close()}catch(e){}}try{o.peer&&o.peer.destroy()}catch(e){}};
+ if(delay)setTimeout(cl,delay);else cl();
 }
 function showScreen(n){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('on'));$('scr-'+n).classList.add('on')}
 function lobbyShow(title,code,msg){showScreen('lobby');$('lobbyTitle').textContent=title;$('lobbyCode').textContent=code||'';$('lobbyMsg').textContent=msg||''}
 function lobbyMsg(m){$('lobbyMsg').textContent=m}
 function netFail(msg){netReset();showScreen('multi');$('mErr').textContent=msg}
-function wire(c,g){c.on('data',m=>{if(g===net.gen)onNet(m,c)});c.on('close',()=>{if(g===net.gen)onClose(c)});c.on('error',()=>{})}
+function errMsg(err){
+ switch(err.type){
+  case 'network':case 'server-error':case 'socket-error':case 'socket-closed':
+   return 'Could not reach the matchmaking server ('+err.type+'). The free PeerJS server may be down, or your network may block it. You can enter a different server under Advanced.';
+  case 'browser-incompatible':return 'This browser does not support WebRTC.';
+  case 'webrtc':return 'The peer-to-peer connection failed. A strict firewall or VPN may be blocking it.';
+  case 'ssl-unavailable':return 'The matchmaking server does not support secure connections.';
+  default:return 'Connection problem ('+err.type+').';
+ }
+}
+function peerFatal(err,g){if(g!==net.gen)return;netFail(errMsg(err))}
+function onPeerOpen(peer,g,cb){
+ const to=setTimeout(()=>{if(g===net.gen&&peer===net.peer)netFail('Could not reach the matchmaking server (timed out). The free PeerJS server may be down or blocked on this network. You can enter a different server under Advanced.')},12000);
+ peer.on('open',()=>{clearTimeout(to);if(g===net.gen&&peer===net.peer)cb()});
+}
+function wire(c,g){
+ c.on('data',m=>{if(g===net.gen)onNet(m,c)});
+ c.on('close',()=>{if(g===net.gen)onClose(c)});
+ c.on('error',()=>{if(g===net.gen&&net.cand&&c===net.cand.conn)candFail('error')});
+}
 function onClose(c){
  if(c===net.conn){if(inGame&&mode==='online')leaveOnline('Opponent left the game.');else netFail('Connection closed.')}
- else if(net.cand&&c===net.cand.conn)candFail();
+ else if(net.cand&&c===net.cand.conn)candFail('closed');
 }
-function candFail(){
+function candFail(reason){
  const c=net.cand;if(!c||c.failed)return;c.failed=true;clearTimeout(c.to);net.cand=null;
- try{c.conn.close()}catch(e){}c.onFail();
+ try{c.conn.close()}catch(e){}c.onFail(reason||'gone');
 }
-function guestConnect(id,onFail,g){
+function guestConnect(id,onFail,g,ms){
  if(g!==net.gen)return;
- const conn=net.peer.connect(id,{serialization:'json'});
- const cand={conn,failed:false,onFail};cand.to=setTimeout(candFail,7000);net.cand=cand;wire(conn,g);
- conn.on('open',()=>{if(g===net.gen&&net.cand===cand)conn.send({t:'hello',name:myName()})});
-}
-function peerErr(err,g){
- if(g!==net.gen)return;
- if(err.type==='peer-unavailable'){candFail();return}
- netFail('Could not reach the matchmaking server ('+err.type+').');
+ const conn=net.peer.connect(id,{serialization:'json',reliable:true});
+ const cand={conn,failed:false,onFail};cand.to=setTimeout(()=>candFail('timeout'),ms||15000);net.cand=cand;wire(conn,g);
+ conn.on('open',()=>{if(g===net.gen&&net.cand===cand){lobbyMsg('Connected, joining...');conn.send({t:'hello',name:myName()})}});
 }
 function hostAccept(c,g){
  if(g!==net.gen)return;
  if(net.conn){c.on('open',()=>{try{c.send({t:'busy'})}catch(e){}setTimeout(()=>{try{c.close()}catch(e){}},400)});return}
- net.conn=c;clearTimeout(net.timer);wire(c,g);
+ net.conn=c;clearTimeout(net.timer);wire(c,g);lobbyMsg('Opponent connecting...');
 }
 const LET='ABCDEFGHJKLMNPQRSTUVWXYZ';
-function createPrivate(){
- if(!netOK())return $('mErr').textContent='Online play needs an internet connection.';
+async function createPrivate(){
+ $('mErr').textContent='';
+ if(!(await ensurePeer()))return $('mErr').textContent='Could not load the online library (PeerJS). Check your internet connection.';
  netReset();const g=net.gen;let code='';for(let i=0;i<4;i++)code+=LET[Math.floor(Math.random()*LET.length)];
- net.role='host';net.me=0;lobbyShow('Private lobby','','Creating lobby...');
- const peer=new Peer(PFX+code);net.peer=peer;
- peer.on('open',()=>{if(g===net.gen){lobbyShow('Private lobby',code,'Share this code. Waiting for your opponent...')}});
- peer.on('error',err=>{if(g!==net.gen)return;if(err.type==='unavailable-id')createPrivate();else netFail('Could not create a lobby ('+err.type+').')});
+ net.role='host';net.me=0;lobbyShow('Private lobby','','Connecting to server...');
+ const peer=mkPeer(PFX+code);net.peer=peer;
+ onPeerOpen(peer,g,()=>lobbyShow('Private lobby',code,'Share this code. Waiting for your opponent...'));
+ peer.on('error',err=>{if(g!==net.gen||peer!==net.peer)return;if(err.type==='unavailable-id')createPrivate();else peerFatal(err,g)});
  peer.on('connection',c=>hostAccept(c,g));
+ peer.on('disconnected',()=>{if(g===net.gen&&peer===net.peer&&!net.conn){try{peer.reconnect()}catch(e){}}});
 }
-function joinPrivate(){
+async function joinPrivate(){
  const code=$('jc').value.toUpperCase().replace(/[^A-Z]/g,'');
  if(code.length!==4)return $('mErr').textContent='Enter a 4-letter code.';
- if(!netOK())return $('mErr').textContent='Online play needs an internet connection.';
- netReset();const g=net.gen;net.role='guest';lobbyShow('Joining lobby',code,'Connecting...');
- const peer=new Peer();net.peer=peer;
- peer.on('open',()=>guestConnect(PFX+code,()=>netFail('No lobby found with the code '+code+'.'),g));
- peer.on('error',err=>peerErr(err,g));
+ $('mErr').textContent='';
+ if(!(await ensurePeer()))return $('mErr').textContent='Could not load the online library (PeerJS). Check your internet connection.';
+ netReset();const g=net.gen;net.role='guest';lobbyShow('Joining lobby',code,'Connecting to server...');
+ const peer=mkPeer();net.peer=peer;
+ onPeerOpen(peer,g,()=>{
+  lobbyMsg('Looking for lobby '+code+'...');
+  guestConnect(PFX+code,reason=>{
+   netFail(reason==='busy'?'That lobby already has two players.':reason==='timeout'?'Found the lobby but could not connect. Your network may block peer-to-peer connections.':'No lobby found with the code '+code+'. Check the code and make sure the host is still waiting.');
+  },g,15000);
+ });
+ peer.on('error',err=>{if(g!==net.gen||peer!==net.peer)return;if(err.type==='peer-unavailable')candFail('gone');else peerFatal(err,g)});
 }
-function quickMatch(){
- if(!netOK())return $('mErr').textContent='Online play needs an internet connection.';
- netReset();const g=net.gen;net.role='scan';lobbyShow('Quick match','','Looking for a public game...');
- const peer=new Peer();net.peer=peer;
- peer.on('open',()=>scan(1,g));
- peer.on('error',err=>peerErr(err,g));
+async function quickMatch(){
+ $('mErr').textContent='';
+ if(!(await ensurePeer()))return $('mErr').textContent='Could not load the online library (PeerJS). Check your internet connection.';
+ netReset();const g=net.gen;net.role='scan';lobbyShow('Quick match','','Connecting to server...');
+ const peer=mkPeer();net.peer=peer;
+ onPeerOpen(peer,g,()=>scanAll(g));
+ peer.on('error',err=>{if(g!==net.gen||peer!==net.peer)return;
+  if(err.type==='peer-unavailable'){const sc=net.scan;if(sc&&!sc.done){sc.anon++;scanCheck(g)}}else peerFatal(err,g)});
 }
-function scan(i,g){
+function scanAll(g){
  if(g!==net.gen)return;
- if(i>PUBN){hostPublic(1,g);return}
- guestConnect(PUB+i,()=>scan(i+1,g),g);
+ lobbyMsg('Looking for a public game...');
+ const sc={conns:[],failed:new Set(),anon:0,done:false};net.scan=sc;
+ for(let i=1;i<=PUBN;i++){
+  const conn=net.peer.connect(PUB+i,{serialization:'json',reliable:true});
+  sc.conns.push(conn);wire(conn,g);
+  conn.on('open',()=>{if(g===net.gen&&!sc.done)conn.send({t:'hello',name:myName()})});
+ }
+ sc.to=setTimeout(()=>scanDone(g),8000);
 }
-function hostPublic(i,g){
+function scanCheck(g){const sc=net.scan;if(sc&&!sc.done&&sc.failed.size+sc.anon>=PUBN)scanDone(g)}
+function scanDone(g){
+ const sc=net.scan;if(g!==net.gen||!sc||sc.done)return;
+ sc.done=true;clearTimeout(sc.to);for(const c of sc.conns){try{c.close()}catch(e){}}net.scan=null;
+ const order=[];for(let i=1;i<=PUBN;i++)order.push(i);order.sort(()=>Math.random()-.5);
+ hostPublic(order,0,g);
+}
+function hostPublic(order,i,g){
  if(g!==net.gen)return;
- try{net.peer.destroy()}catch(e){}net.peer=null;
- if(i>PUBN){net.timer=setTimeout(()=>{if(g===net.gen)quickMatch()},2500+Math.random()*2500);return}
- net.role='host';net.me=0;
- const peer=new Peer(PUB+i);net.peer=peer;
- peer.on('open',()=>{if(g!==net.gen)return;lobbyMsg('Waiting for an opponent in the public lobby...');
-  net.timer=setTimeout(()=>{if(g===net.gen&&!net.conn)quickMatch()},5000+Math.random()*5000)});
- peer.on('error',err=>{if(g!==net.gen)return;if(err.type==='unavailable-id')hostPublic(i+1,g);else netFail('Could not reach the matchmaking server ('+err.type+').')});
+ try{net.peer&&net.peer.destroy()}catch(e){}net.peer=null;
+ if(i>=order.length){lobbyMsg('Public lobbies are busy, retrying...');net.timer=setTimeout(()=>{if(g===net.gen)quickMatch()},3000+Math.random()*3000);return}
+ net.role='host';net.me=0;lobbyMsg('Opening a public lobby...');
+ const peer=mkPeer(PUB+order[i]);net.peer=peer;
+ onPeerOpen(peer,g,()=>{lobbyMsg('No one found yet. Waiting for an opponent in the public lobby...');
+  net.timer=setTimeout(()=>{if(g===net.gen&&!net.conn)quickMatch()},5000+Math.random()*4000)});
+ peer.on('error',err=>{if(g!==net.gen||peer!==net.peer)return;if(err.type==='unavailable-id')hostPublic(order,i+1,g);else peerFatal(err,g)});
  peer.on('connection',c=>hostAccept(c,g));
+ peer.on('disconnected',()=>{if(g===net.gen&&peer===net.peer&&!net.conn){try{peer.reconnect()}catch(e){}}});
 }
 function snapshot(){return{balls:balls.map(b=>[b.n,b.x,b.y,b.in?1:0]),turn,groups,phase:phase==='over'?'over':phase==='place'?'place':'aim',winner,msg:lastMsg,why:lastWhy}}
 function applySnap(s){
@@ -547,12 +610,20 @@ function startOnline(){
 function onNet(m,c){
  switch(m.t){
   case 'hello':if(net.role==='host'&&c===net.conn){S.n=[myName(),String(m.name||'Player').slice(0,14)];startOnline()}break;
-  case 'busy':if(net.cand&&c===net.cand.conn)candFail();break;
-  case 'start':
-   if(net.cand&&c===net.cand.conn){clearTimeout(net.cand.to);net.conn=c;net.cand=null;net.role='guest';net.me=1}
+  case 'busy':
+   if(net.cand&&c===net.cand.conn)candFail('busy');
+   else if(net.scan&&!net.scan.done&&net.scan.conns.includes(c)){net.scan.failed.add(c);scanCheck(net.gen)}
+   break;
+  case 'start':{
+   let ok=false;
+   if(net.cand&&c===net.cand.conn){clearTimeout(net.cand.to);net.cand=null;ok=true}
+   else if(net.scan&&!net.scan.done&&net.scan.conns.includes(c)){
+    const sc=net.scan;sc.done=true;clearTimeout(sc.to);for(const o of sc.conns)if(o!==c){try{o.close()}catch(e){}}net.scan=null;ok=true}
+   if(ok){net.conn=c;net.role='guest';net.me=1}
    if(c!==net.conn)break;
    mode='online';S.n=m.names;S.cloth=m.cloth;buildTable();inGame=true;cpu=null;hideMenus();applySnap(m.snap);
-   if(m.snap.phase==='aim'&&!m.snap.msg)toast(S.n[0]+' breaks');break;
+   if(m.snap.phase==='aim'&&!m.snap.msg)toast(S.n[0]+' breaks');
+   break}
   case 'aim':if(mode==='online'&&!canAct()&&phase==='aim'){ang=m.a;power=m.p}break;
   case 'shot':if(net.role==='host'&&phase==='aim'&&turn===1)fireShot(m.a,m.p);break;
   case 'launch':if(net.role==='guest'){ang=m.a;strike={t:0,power:m.p,k:1};phase='strike'}break;
@@ -564,7 +635,7 @@ function onNet(m,c){
 }
 function leaveOnline(msg){
  const had=net.conn;try{had&&had.open&&had.send({t:'bye'})}catch(e){}
- setTimeout(()=>netReset(),150);net.gen++;
+ netReset(250);
  inGame=false;winner=null;mode='local';hideMenus();demoReset();hud();openMenu();
  if(msg)setTimeout(()=>toast(msg),100);
 }
@@ -638,7 +709,7 @@ function frame(){
  drawPower();
 }
 
-/* ---------- loop ---------- */
+/* ---------- loop (simulation also runs when the tab is in the background) ---------- */
 let last=performance.now(),acc=0;
 function tick(){
  tk++;
@@ -658,7 +729,9 @@ function tick(){
   if(phase==='demo'){if(!mv){demoT++;if(demoT>90)demoReset()}}
  }
 }
-function loop(now){acc+=Math.min(100,now-last);last=now;while(acc>=1000/60){tick();acc-=1000/60}frame();requestAnimationFrame(loop)}
+function advance(now){acc+=Math.min(250,now-last);last=now;let n=0;while(acc>=1000/60&&n<15){tick();acc-=1000/60;n++}if(n>=15)acc=0}
+function loop(){advance(performance.now());frame();requestAnimationFrame(loop)}
+try{const wb=new Blob(['setInterval(function(){postMessage(0)},16)'],{type:'text/javascript'});const wk=new Worker(URL.createObjectURL(wb));wk.onmessage=()=>advance(performance.now())}catch(e){}
 
 /* ---------- menu wiring ---------- */
 function openMenu(){
@@ -669,7 +742,7 @@ function openMenu(){
  d.onclick=()=>{S.cloth=k;[...box.children].forEach(c=>c.classList.remove('sel'));d.classList.add('sel');buildTable()};box.appendChild(d)}})();
 $('goLocal').onclick=()=>showScreen('local');
 $('goSolo').onclick=()=>showScreen('solo');
-$('goMulti').onclick=()=>{$('mErr').textContent=netOK()?'':'Online play needs an internet connection.';showScreen('multi')};
+$('goMulti').onclick=()=>{$('mErr').textContent='';showScreen('multi');ensurePeer().then(ok=>{if(!ok)$('mErr').textContent='Could not load the online library (PeerJS). Check your internet connection.'})};
 document.querySelectorAll('.back').forEach(b=>b.onclick=()=>showScreen('main'));
 $('startLocal').onclick=startLocal;$('startSolo').onclick=startSolo;
 $('bQuick').onclick=quickMatch;$('bCreate').onclick=createPrivate;$('bJoin').onclick=joinPrivate;
@@ -686,4 +759,5 @@ $('bSnd').onclick=()=>{S.sound=!S.sound;$('snd').checked=S.sound;sndLabel()};
 $('snd').onchange=()=>{S.sound=$('snd').checked;sndLabel()};
 addEventListener('beforeunload',()=>{try{net.conn&&net.conn.send({t:'bye'})}catch(e){}});
 sndLabel();buildTable();demoReset();hud();openMenu();requestAnimationFrame(loop);
+ensurePeer();
 </script></body></html>
