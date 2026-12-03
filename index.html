@@ -93,7 +93,7 @@ details .row label{width:60px}
   <div class="row"><label>Join code</label><input type="text" id="jc" maxlength="4" placeholder="ABCD" style="text-transform:uppercase;letter-spacing:4px"><button id="bJoin">Join</button></div>
   <div class="err" id="mErr"></div>
   <details><summary>Advanced</summary>
-   <div class="row"><label>Server</label><input type="text" id="srv" placeholder="blank = free PeerJS cloud (host/path)"></div>
+   <div class="row"><label>Broker</label><input type="text" id="srv" placeholder="optional extra wss://host:port/mqtt"></div>
   </details>
   <div class="btns" style="margin-top:8px"><button class="back">Back</button></div>
  </div>
@@ -451,149 +451,155 @@ function cpuTick(){
  }
 }
 
-/* ---------- online (PeerJS, browser to browser) ---------- */
-const PFX='poolhtml5-',PUB='poolhtml5-pub-',PUBN=8;
-const PEER_URLS=['https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js','https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js'];
-let peerLoading=null;
-function ensurePeer(){
- if(typeof Peer!=='undefined')return Promise.resolve(true);
- if(peerLoading)return peerLoading;
- peerLoading=(async()=>{
-  for(const u of PEER_URLS){
-   try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=rej;document.head.appendChild(s);setTimeout(()=>rej(new Error('timeout')),8000)});
-    if(typeof Peer!=='undefined')return true}catch(e){}
+/* ---------- online: relay through public MQTT brokers over WebSocket (no WebRTC, no NAT problems) ---------- */
+const NS='poolhtml5v2/';
+const BROKERS=['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081'];
+const MQ_URLS=['https://unpkg.com/mqtt@5/dist/mqtt.min.js','https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js'];
+let mqLoading=null;
+function ensureMqtt(){
+ if(typeof mqtt!=='undefined')return Promise.resolve(true);
+ if(mqLoading)return mqLoading;
+ mqLoading=(async()=>{
+  for(const u of MQ_URLS){
+   try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=rej;document.head.appendChild(s);setTimeout(()=>rej(new Error('timeout')),9000)});
+    if(typeof mqtt!=='undefined')return true}catch(e){}
   }
-  peerLoading=null;return false;
+  mqLoading=null;return false;
  })();
- return peerLoading;
+ return mqLoading;
 }
-const freshNet=g=>({gen:g,peer:null,conn:null,role:null,me:0,timer:null,cand:null,scan:null});
+const rid=n=>{const a='abcdefghijkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<n;i++)s+=a[Math.floor(Math.random()*a.length)];return s};
+const freshNet=g=>({gen:g,bus:null,role:null,me:0,room:null,peerId:null,paired:false,conn:null,qm:null,tm:[],lastSeen:0,joinHello:null,onBusy:null,ji:0,jt:0});
 let net=freshNet(0);
 const myName=()=>($('mn').value.trim()||'Player').slice(0,14);
-function peerOpts(){
- const o={debug:0,config:{iceServers:[
-  {urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'},
-  {urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}]}};
- const cs=($('srv').value||'').trim().replace(/^[a-z]+:\/\//,'');
- if(cs){const parts=cs.split('/'),hp=parts[0].split(':');o.host=hp[0];o.port=hp[1]?+hp[1]:443;o.secure=true;o.path='/'+parts.slice(1).filter(Boolean).join('/')}
- return o;
-}
-const mkPeer=id=>new Peer(id,peerOpts());
+const roomTopic=r=>NS+'r/'+r;
+function ntimeout(g,fn,ms){const id=setTimeout(()=>{if(g===net.gen)fn()},ms);net.tm.push(id);return id}
+function ninterval(g,fn,ms){const id=setInterval(()=>{if(g===net.gen)fn()},ms);net.tm.push(id);return id}
 function netReset(delay){
  const o=net;net=freshNet(o.gen+1);
- clearTimeout(o.timer);if(o.cand)clearTimeout(o.cand.to);if(o.scan)clearTimeout(o.scan.to);
- const cl=()=>{try{o.conn&&o.conn.close()}catch(e){}try{o.cand&&o.cand.conn.close()}catch(e){}
-  if(o.scan)for(const c of o.scan.conns){try{c.close()}catch(e){}}try{o.peer&&o.peer.destroy()}catch(e){}};
+ for(const id of o.tm){clearTimeout(id);clearInterval(id)}
+ const cl=()=>{if(o.bus)o.bus.close()};
  if(delay)setTimeout(cl,delay);else cl();
+}
+function makeBus(topics){
+ const bus={id:rid(8),clients:[],seen:new Set(),n:0,topics:new Set(topics),closed:false,onUp:null,onMsg:null};
+ bus.send=(topic,m,qos)=>{m.f=bus.id;m.i=bus.id+'.'+(++bus.n);const p=JSON.stringify(m);let ok=false;
+  for(const c of bus.clients)if(c.connected){try{c.publish(topic,p,{qos:qos===undefined?1:qos});ok=true}catch(e){}}return ok};
+ bus.sub=t=>{bus.topics.add(t);for(const c of bus.clients)if(c.connected){try{c.subscribe(t,{qos:1})}catch(e){}}};
+ bus.unsub=t=>{bus.topics.delete(t);for(const c of bus.clients)if(c.connected){try{c.unsubscribe(t)}catch(e){}}};
+ bus.close=()=>{bus.closed=true;for(const c of bus.clients){try{c.end(true)}catch(e){}}};
+ const urls=[];const extra=($('srv').value||'').trim();if(/^wss?:\/\//.test(extra))urls.push(extra);
+ for(const u of BROKERS)urls.push(u);
+ for(const url of urls){
+  let c;try{c=mqtt.connect(url,{clientId:'pool_'+bus.id+'_'+rid(4),clean:true,keepalive:30,reconnectPeriod:2500,connectTimeout:8000})}catch(e){continue}
+  bus.clients.push(c);
+  c.on('connect',()=>{if(bus.closed)return;try{c.subscribe([...bus.topics],{qos:1},err=>{if(!err&&bus.onUp)bus.onUp()})}catch(e){}});
+  c.on('message',(topic,payload)=>{
+   if(bus.closed)return;let m;
+   try{m=JSON.parse(typeof payload==='string'?payload:new TextDecoder().decode(payload))}catch(e){return}
+   if(!m||m.f===bus.id||bus.seen.has(m.i))return;
+   bus.seen.add(m.i);if(bus.seen.size>3000)bus.seen.clear();
+   if(bus.onMsg)bus.onMsg(topic,m);
+  });
+  c.on('error',()=>{});
+ }
+ return bus;
+}
+function openBus(g,topics){
+ return new Promise(res=>{
+  const bus=makeBus(topics);net.bus=bus;let done=false;
+  bus.onMsg=onBus;
+  bus.onUp=()=>{if(!done){done=true;res(true)}};
+  ntimeout(g,()=>{if(!done){done=true;netFail('Could not reach any of the public matchmaking servers (HiveMQ, EMQX, Mosquitto). Your network may block WebSocket connections to them. Try another network, or add a broker under Advanced.');res(false)}},10000);
+ });
 }
 function showScreen(n){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('on'));$('scr-'+n).classList.add('on')}
 function lobbyShow(title,code,msg){showScreen('lobby');$('lobbyTitle').textContent=title;$('lobbyCode').textContent=code||'';$('lobbyMsg').textContent=msg||''}
 function lobbyMsg(m){$('lobbyMsg').textContent=m}
 function netFail(msg){netReset();showScreen('multi');$('mErr').textContent=msg}
-function errMsg(err){
- switch(err.type){
-  case 'network':case 'server-error':case 'socket-error':case 'socket-closed':
-   return 'Could not reach the matchmaking server ('+err.type+'). The free PeerJS server may be down, or your network may block it. You can enter a different server under Advanced.';
-  case 'browser-incompatible':return 'This browser does not support WebRTC.';
-  case 'webrtc':return 'The peer-to-peer connection failed. A strict firewall or VPN may be blocking it.';
-  case 'ssl-unavailable':return 'The matchmaking server does not support secure connections.';
-  default:return 'Connection problem ('+err.type+').';
- }
+const LIBERR='Could not load the online library (MQTT.js). Check your internet connection.';
+function mkConn(){return{open:true,send(m){if(net.bus&&net.room){m.to=net.peerId;net.bus.send(roomTopic(net.room),m)}}}}
+function pairWith(id){
+ const g=net.gen;net.peerId=id;net.paired=true;net.lastSeen=Date.now();net.conn=mkConn();
+ stopJoining();if(net.qm&&net.qm.bi)clearInterval(net.qm.bi);
 }
-function peerFatal(err,g){if(g!==net.gen)return;netFail(errMsg(err))}
-function onPeerOpen(peer,g,cb){
- const to=setTimeout(()=>{if(g===net.gen&&peer===net.peer)netFail('Could not reach the matchmaking server (timed out). The free PeerJS server may be down or blocked on this network. You can enter a different server under Advanced.')},12000);
- peer.on('open',()=>{clearTimeout(to);if(g===net.gen&&peer===net.peer)cb()});
+function stopJoining(){clearInterval(net.ji);clearTimeout(net.jt);net.joinHello=null;net.onBusy=null}
+function startJoining(g,ms,onFail){
+ net.onBusy=()=>{stopJoining();onFail('busy')};
+ net.joinHello=()=>{if(net.bus&&!net.paired)net.bus.send(roomTopic(net.room),{t:'hello',name:myName()})};
+ net.joinHello();
+ net.ji=ninterval(g,()=>net.joinHello&&net.joinHello(),1500);
+ net.jt=ntimeout(g,()=>{if(!net.paired){stopJoining();onFail('timeout')}},ms);
 }
-function wire(c,g){
- c.on('data',m=>{if(g===net.gen)onNet(m,c)});
- c.on('close',()=>{if(g===net.gen)onClose(c)});
- c.on('error',()=>{if(g===net.gen&&net.cand&&c===net.cand.conn)candFail('error')});
-}
-function onClose(c){
- if(c===net.conn){if(inGame&&mode==='online')leaveOnline('Opponent left the game.');else netFail('Connection closed.')}
- else if(net.cand&&c===net.cand.conn)candFail('closed');
-}
-function candFail(reason){
- const c=net.cand;if(!c||c.failed)return;c.failed=true;clearTimeout(c.to);net.cand=null;
- try{c.conn.close()}catch(e){}c.onFail(reason||'gone');
-}
-function guestConnect(id,onFail,g,ms){
- if(g!==net.gen)return;
- const conn=net.peer.connect(id,{serialization:'json',reliable:true});
- const cand={conn,failed:false,onFail};cand.to=setTimeout(()=>candFail('timeout'),ms||15000);net.cand=cand;wire(conn,g);
- conn.on('open',()=>{if(g===net.gen&&net.cand===cand){lobbyMsg('Connected, joining...');conn.send({t:'hello',name:myName()})}});
-}
-function hostAccept(c,g){
- if(g!==net.gen)return;
- if(net.conn){c.on('open',()=>{try{c.send({t:'busy'})}catch(e){}setTimeout(()=>{try{c.close()}catch(e){}},400)});return}
- net.conn=c;clearTimeout(net.timer);wire(c,g);lobbyMsg('Opponent connecting...');
-}
-const LET='ABCDEFGHJKLMNPQRSTUVWXYZ';
 async function createPrivate(){
  $('mErr').textContent='';
- if(!(await ensurePeer()))return $('mErr').textContent='Could not load the online library (PeerJS). Check your internet connection.';
- netReset();const g=net.gen;let code='';for(let i=0;i<4;i++)code+=LET[Math.floor(Math.random()*LET.length)];
- net.role='host';net.me=0;lobbyShow('Private lobby','','Connecting to server...');
- const peer=mkPeer(PFX+code);net.peer=peer;
- onPeerOpen(peer,g,()=>lobbyShow('Private lobby',code,'Share this code. Waiting for your opponent...'));
- peer.on('error',err=>{if(g!==net.gen||peer!==net.peer)return;if(err.type==='unavailable-id')createPrivate();else peerFatal(err,g)});
- peer.on('connection',c=>hostAccept(c,g));
- peer.on('disconnected',()=>{if(g===net.gen&&peer===net.peer&&!net.conn){try{peer.reconnect()}catch(e){}}});
+ if(!(await ensureMqtt()))return $('mErr').textContent=LIBERR;
+ netReset();const g=net.gen;let code='';const LET='ABCDEFGHJKLMNPQRSTUVWXYZ';for(let i=0;i<4;i++)code+=LET[Math.floor(Math.random()*LET.length)];
+ net.role='host';net.me=0;net.room=code;lobbyShow('Private lobby','','Connecting to server...');
+ if(!(await openBus(g,[roomTopic(code)])))return;
+ lobbyShow('Private lobby',code,'Share this code. Waiting for your opponent...');
+ ninterval(g,()=>{if(!net.paired&&net.bus)net.bus.send(roomTopic(code),{t:'presence'},0)},2000);
 }
 async function joinPrivate(){
  const code=$('jc').value.toUpperCase().replace(/[^A-Z]/g,'');
  if(code.length!==4)return $('mErr').textContent='Enter a 4-letter code.';
  $('mErr').textContent='';
- if(!(await ensurePeer()))return $('mErr').textContent='Could not load the online library (PeerJS). Check your internet connection.';
- netReset();const g=net.gen;net.role='guest';lobbyShow('Joining lobby',code,'Connecting to server...');
- const peer=mkPeer();net.peer=peer;
- onPeerOpen(peer,g,()=>{
-  lobbyMsg('Looking for lobby '+code+'...');
-  guestConnect(PFX+code,reason=>{
-   netFail(reason==='busy'?'That lobby already has two players.':reason==='timeout'?'Found the lobby but could not connect. Your network may block peer-to-peer connections.':'No lobby found with the code '+code+'. Check the code and make sure the host is still waiting.');
-  },g,15000);
- });
- peer.on('error',err=>{if(g!==net.gen||peer!==net.peer)return;if(err.type==='peer-unavailable')candFail('gone');else peerFatal(err,g)});
+ if(!(await ensureMqtt()))return $('mErr').textContent=LIBERR;
+ netReset();const g=net.gen;net.role='guest';net.room=code;lobbyShow('Joining lobby',code,'Connecting to server...');
+ if(!(await openBus(g,[roomTopic(code)])))return;
+ lobbyMsg('Looking for lobby '+code+'...');
+ startJoining(g,12000,r=>netFail(r==='busy'?'That lobby already has two players.':'No lobby found with the code '+code+'. Check the code and make sure the host is waiting on the lobby screen.'));
 }
 async function quickMatch(){
  $('mErr').textContent='';
- if(!(await ensurePeer()))return $('mErr').textContent='Could not load the online library (PeerJS). Check your internet connection.';
+ if(!(await ensureMqtt()))return $('mErr').textContent=LIBERR;
  netReset();const g=net.gen;net.role='scan';lobbyShow('Quick match','','Connecting to server...');
- const peer=mkPeer();net.peer=peer;
- onPeerOpen(peer,g,()=>scanAll(g));
- peer.on('error',err=>{if(g!==net.gen||peer!==net.peer)return;
-  if(err.type==='peer-unavailable'){const sc=net.scan;if(sc&&!sc.done){sc.anon++;scanCheck(g)}}else peerFatal(err,g)});
-}
-function scanAll(g){
- if(g!==net.gen)return;
+ if(!(await openBus(g,[NS+'pub'])))return;
  lobbyMsg('Looking for a public game...');
- const sc={conns:[],failed:new Set(),anon:0,done:false};net.scan=sc;
- for(let i=1;i<=PUBN;i++){
-  const conn=net.peer.connect(PUB+i,{serialization:'json',reliable:true});
-  sc.conns.push(conn);wire(conn,g);
-  conn.on('open',()=>{if(g===net.gen&&!sc.done)conn.send({t:'hello',name:myName()})});
+ net.qm={heard:{},hosting:false,joining:null,myRoom:null,decided:false,bi:0};
+ ntimeout(g,()=>qmDecide(g),3200);
+}
+function qmDecide(g){
+ const q=net.qm;if(g!==net.gen||!q||net.paired||q.hosting||q.joining)return;
+ q.decided=true;const now=Date.now();
+ const fresh=Object.keys(q.heard).filter(r=>now-q.heard[r]<4000).sort();
+ if(fresh.length)qmJoin(fresh[0]);else qmHost(g);
+}
+function qmHost(g){
+ const q=net.qm,room='p'+rid(6);
+ q.hosting=true;q.myRoom=room;net.role='host';net.me=0;net.room=room;net.bus.sub(roomTopic(room));
+ lobbyMsg('No one found yet. Waiting for an opponent in the public lobby...');
+ const beacon=()=>{if(!net.paired&&net.bus)net.bus.send(NS+'pub',{t:'open',room},0)};
+ beacon();q.bi=ninterval(g,beacon,1200);
+}
+function stopHosting(){
+ const q=net.qm;clearInterval(q.bi);if(q.myRoom)net.bus.unsub(roomTopic(q.myRoom));
+ q.hosting=false;q.myRoom=null;net.role='scan';net.room=null;
+}
+function qmJoin(room){
+ const g=net.gen,q=net.qm;if(!q||q.joining||net.paired)return;
+ q.joining=room;net.role='guest';net.room=room;net.bus.sub(roomTopic(room));lobbyMsg('Found a game, joining...');
+ startJoining(g,9000,()=>{
+  net.bus.unsub(roomTopic(room));q.heard[room]=0;q.joining=null;net.role='scan';net.room=null;
+  lobbyMsg('Looking for a public game...');ntimeout(g,()=>qmDecide(g),1500);
+ });
+}
+function onBeacon(m){
+ const q=net.qm;if(m.t!=='open'||!q||net.paired)return;
+ q.heard[m.room]=Date.now();
+ if(q.hosting&&m.room<q.myRoom){stopHosting();qmJoin(m.room)}
+ else if(q.decided&&!q.hosting&&!q.joining)qmJoin(m.room);
+}
+function onBus(topic,m){
+ const bus=net.bus;if(!bus)return;
+ if(m.to&&m.to!==bus.id)return;
+ if(topic===NS+'pub'){onBeacon(m);return}
+ if(!net.room||topic!==roomTopic(net.room))return;
+ if(net.paired){
+  if(m.f!==net.peerId){if(m.t==='hello'&&net.role==='host')bus.send(roomTopic(net.room),{t:'busy',to:m.f});return}
+  net.lastSeen=Date.now();
  }
- sc.to=setTimeout(()=>scanDone(g),8000);
-}
-function scanCheck(g){const sc=net.scan;if(sc&&!sc.done&&sc.failed.size+sc.anon>=PUBN)scanDone(g)}
-function scanDone(g){
- const sc=net.scan;if(g!==net.gen||!sc||sc.done)return;
- sc.done=true;clearTimeout(sc.to);for(const c of sc.conns){try{c.close()}catch(e){}}net.scan=null;
- const order=[];for(let i=1;i<=PUBN;i++)order.push(i);order.sort(()=>Math.random()-.5);
- hostPublic(order,0,g);
-}
-function hostPublic(order,i,g){
- if(g!==net.gen)return;
- try{net.peer&&net.peer.destroy()}catch(e){}net.peer=null;
- if(i>=order.length){lobbyMsg('Public lobbies are busy, retrying...');net.timer=setTimeout(()=>{if(g===net.gen)quickMatch()},3000+Math.random()*3000);return}
- net.role='host';net.me=0;lobbyMsg('Opening a public lobby...');
- const peer=mkPeer(PUB+order[i]);net.peer=peer;
- onPeerOpen(peer,g,()=>{lobbyMsg('No one found yet. Waiting for an opponent in the public lobby...');
-  net.timer=setTimeout(()=>{if(g===net.gen&&!net.conn)quickMatch()},5000+Math.random()*4000)});
- peer.on('error',err=>{if(g!==net.gen||peer!==net.peer)return;if(err.type==='unavailable-id')hostPublic(order,i+1,g);else peerFatal(err,g)});
- peer.on('connection',c=>hostAccept(c,g));
- peer.on('disconnected',()=>{if(g===net.gen&&peer===net.peer&&!net.conn){try{peer.reconnect()}catch(e){}}});
+ onNet(m);
 }
 function snapshot(){return{balls:balls.map(b=>[b.n,b.x,b.y,b.in?1:0]),turn,groups,phase:phase==='over'?'over':phase==='place'?'place':'aim',winner,msg:lastMsg,why:lastWhy}}
 function applySnap(s){
@@ -602,28 +608,28 @@ function applySnap(s){
  if(s.msg)toast(s.msg[0],s.msg[1]);
  if(phase==='over')finish(s.why);else hud();
 }
-function sendState(){if(mode==='online'&&net.role==='host'&&net.conn&&net.conn.open)net.conn.send({t:'state',s:snapshot()})}
+function sendState(){if(mode==='online'&&net.role==='host'&&net.conn)net.conn.send({t:'state',s:snapshot()})}
 function startOnline(){
  mode='online';net.me=0;rack();resetState();hud();toast(S.n[0]+' breaks');
  net.conn.send({t:'start',names:S.n,cloth:S.cloth,snap:snapshot()});
 }
-function onNet(m,c){
+function onNet(m){
  switch(m.t){
-  case 'hello':if(net.role==='host'&&c===net.conn){S.n=[myName(),String(m.name||'Player').slice(0,14)];startOnline()}break;
-  case 'busy':
-   if(net.cand&&c===net.cand.conn)candFail('busy');
-   else if(net.scan&&!net.scan.done&&net.scan.conns.includes(c)){net.scan.failed.add(c);scanCheck(net.gen)}
+  case 'presence':
+   if(net.paired)break;
+   if(net.role==='host'&&!net.qm)createPrivate();
+   else if(net.role==='guest'&&net.joinHello)net.joinHello();
    break;
-  case 'start':{
-   let ok=false;
-   if(net.cand&&c===net.cand.conn){clearTimeout(net.cand.to);net.cand=null;ok=true}
-   else if(net.scan&&!net.scan.done&&net.scan.conns.includes(c)){
-    const sc=net.scan;sc.done=true;clearTimeout(sc.to);for(const o of sc.conns)if(o!==c){try{o.close()}catch(e){}}net.scan=null;ok=true}
-   if(ok){net.conn=c;net.role='guest';net.me=1}
-   if(c!==net.conn)break;
+  case 'hello':
+   if(net.role!=='host'||net.paired)break;
+   pairWith(m.f);S.n=[myName(),String(m.name||'Player').slice(0,14)];startOnline();break;
+  case 'busy':if(net.role==='guest'&&!net.paired&&net.onBusy)net.onBusy();break;
+  case 'start':
+   if(net.role!=='guest'||net.paired)break;
+   pairWith(m.f);net.me=1;
    mode='online';S.n=m.names;S.cloth=m.cloth;buildTable();inGame=true;cpu=null;hideMenus();applySnap(m.snap);
    if(m.snap.phase==='aim'&&!m.snap.msg)toast(S.n[0]+' breaks');
-   break}
+   break;
   case 'aim':if(mode==='online'&&!canAct()&&phase==='aim'){ang=m.a;power=m.p}break;
   case 'shot':if(net.role==='host'&&phase==='aim'&&turn===1)fireShot(m.a,m.p);break;
   case 'launch':if(net.role==='guest'){ang=m.a;strike={t:0,power:m.p,k:1};phase='strike'}break;
@@ -634,8 +640,8 @@ function onNet(m,c){
  }
 }
 function leaveOnline(msg){
- const had=net.conn;try{had&&had.open&&had.send({t:'bye'})}catch(e){}
- netReset(250);
+ try{net.conn&&net.conn.send({t:'bye'})}catch(e){}
+ netReset(500);
  inGame=false;winner=null;mode='local';hideMenus();demoReset();hud();openMenu();
  if(msg)setTimeout(()=>toast(msg),100);
 }
@@ -715,7 +721,11 @@ function tick(){
  tk++;
  if(phase==='aim'&&canAct()){
   const sp=keys.Shift?.0007:.004;if(keys.ArrowLeft||keys.a||keys.A)ang-=sp;if(keys.ArrowRight||keys.d||keys.D)ang+=sp;
-  if(mode==='online'&&net.conn&&net.conn.open&&tk%3===0)net.conn.send({t:'aim',a:ang,p:power});
+  if(mode==='online'&&net.conn&&tk%6===0)net.conn.send({t:'aim',a:ang,p:power});
+ }
+ if(mode==='online'&&net.paired&&tk%180===0){
+  net.conn.send({t:'ping'});
+  if(Date.now()-net.lastSeen>40000)leaveOnline('Lost connection to the opponent.');
  }
  for(const f of fx)f.t++;fx=fx.filter(f=>f.t<20);
  cpuTick();
@@ -742,7 +752,7 @@ function openMenu(){
  d.onclick=()=>{S.cloth=k;[...box.children].forEach(c=>c.classList.remove('sel'));d.classList.add('sel');buildTable()};box.appendChild(d)}})();
 $('goLocal').onclick=()=>showScreen('local');
 $('goSolo').onclick=()=>showScreen('solo');
-$('goMulti').onclick=()=>{$('mErr').textContent='';showScreen('multi');ensurePeer().then(ok=>{if(!ok)$('mErr').textContent='Could not load the online library (PeerJS). Check your internet connection.'})};
+$('goMulti').onclick=()=>{$('mErr').textContent='';showScreen('multi');ensureMqtt().then(ok=>{if(!ok)$('mErr').textContent=LIBERR})};
 document.querySelectorAll('.back').forEach(b=>b.onclick=()=>showScreen('main'));
 $('startLocal').onclick=startLocal;$('startSolo').onclick=startSolo;
 $('bQuick').onclick=quickMatch;$('bCreate').onclick=createPrivate;$('bJoin').onclick=joinPrivate;
@@ -759,5 +769,5 @@ $('bSnd').onclick=()=>{S.sound=!S.sound;$('snd').checked=S.sound;sndLabel()};
 $('snd').onchange=()=>{S.sound=$('snd').checked;sndLabel()};
 addEventListener('beforeunload',()=>{try{net.conn&&net.conn.send({t:'bye'})}catch(e){}});
 sndLabel();buildTable();demoReset();hud();openMenu();requestAnimationFrame(loop);
-ensurePeer();
+ensureMqtt();
 </script></body></html>
